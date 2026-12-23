@@ -14,7 +14,7 @@ namespace PedalPatch
     }
 
     [MachineDecl(Name = "Pedal Patcher", ShortName = "Pedal Patch", Author = "Managed",
-                 MaxTracks = 16, InputCount = CMachine.NumInputs, OutputCount = CMachine.NumOutputs)]
+                 InputCount = CMachine.NumInputs, OutputCount = CMachine.NumOutputs)]
     public class CMachine : IBuzzMachine, INotifyPropertyChanged
     {
         readonly IBuzzMachineHost host;
@@ -103,22 +103,6 @@ namespace PedalPatch
             get => _confirmOnClear;
             set { _confirmOnClear = value; Notify(nameof(ConfirmOnClear)); }
         }
-
-        // ── Track parameters ──────────────────────────────────────────────────
-        public class TrackState
-        {
-            [ParameterDecl(IsStateless = true, Name = "Command",
-                           MinValue = 0, MaxValue = 8, DefValue = 255,
-                           Description = "0=Unplug 1=Plug 2=PlugEx 3=InAll 4=OutAll 5=DisIn 6=DisOut 7=All 8=Clear")]
-            public byte Command { get; set; }
-
-            [ParameterDecl(IsStateless = true, Name = "Argument",
-                           MinValue = 0, MaxValue = 0xFFFF, DefValue = 0xFFFF,
-                           Description = "High byte = input (1-based), Low byte = output (1-based)")]
-            public int Argument { get; set; }
-        }
-
-        public TrackState[] Tracks { get; set; }
 
         // ── Routing accessors ─────────────────────────────────────────────────
         public bool[,,] Routing      => routing;
@@ -209,10 +193,6 @@ namespace PedalPatch
         // output[o] is the Sample[] for output channel o (null if nothing connected).
         public bool Work(IList<Sample[]> output, IList<Sample[]> input, int n, WorkModes mode)
         {
-            if (Tracks != null)
-                foreach (var t in Tracks)
-                    if (t.Command != 255) RunCommand(t.Command, t.Argument);
-
             float sr    = host.MasterInfo.SamplesPerSec;
             float fadeN = _fadeTimeMs > 0 ? _fadeTimeMs * sr / 1000f : 1f;
             float step  = 1f / fadeN;
@@ -256,35 +236,6 @@ namespace PedalPatch
             }
 
             return anyActive;
-        }
-
-        // ── Track commands ────────────────────────────────────────────────────
-        void RunCommand(int cmd, int arg)
-        {
-            int ii = (arg >> 8) & 0xFF;
-            int oo =  arg       & 0xFF;
-            switch (cmd)
-            {
-                case 0: if (ii < NumInputs && oo < NumOutputs) SetConnection(ii, oo, false); break;
-                case 1: if (ii < NumInputs && oo < NumOutputs) SetConnection(ii, oo, true);  break;
-                case 2:
-                    if (ii < NumInputs && oo < NumOutputs)
-                    {
-                        for (int i = 0; i < NumInputs; i++) routing[_currentPatch, i, oo] = false;
-                        SetConnection(ii, oo, true);
-                    }
-                    break;
-                case 3: if (ii < NumInputs)  for (int o = 0; o < NumOutputs; o++) SetConnection(ii, o, true);  break;
-                case 4: if (oo < NumOutputs) for (int i = 0; i < NumInputs;  i++) SetConnection(i, oo, true);  break;
-                case 5: if (ii < NumInputs)  for (int o = 0; o < NumOutputs; o++) SetConnection(ii, o, false); break;
-                case 6: if (oo < NumOutputs) for (int i = 0; i < NumInputs;  i++) SetConnection(i, oo, false); break;
-                case 7:
-                    for (int i = 0; i < NumInputs;  i++)
-                    for (int o = 0; o < NumOutputs; o++)
-                        SetConnection(i, o, true);
-                    break;
-                case 8: ClearCurrentPatch(); break;
-            }
         }
 
         // ── Serialisation ─────────────────────────────────────────────────────
